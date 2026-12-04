@@ -56,7 +56,6 @@ class PowerBox:
                 relays,
                 self.cfg.getShowDir(),
                 self.cfg.getPlaylistFile(),
-                self.cfg.getBoxId(),
                 self.cfg.getStartTime(),
                 self.cfg.getStopTime())
         else:

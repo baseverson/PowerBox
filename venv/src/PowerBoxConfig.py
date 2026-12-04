@@ -44,9 +44,6 @@ class PowerBoxConfig:
     def getShowEnabled(self):
         return self.config.getboolean('Show', 'enabled', fallback=False)
 
-    def getBoxId(self):
-        return self.config.get('Show', 'boxId', fallback='1')
-
     def getShowDir(self):
         return self.config.get('Show', 'showDir', fallback='../shows')
 

@@ -14,10 +14,9 @@ Playlist file (playlist.cfg), one entry per line:
 
 Script file format (unchanged from LightShow):
     first non-comment line: song file name (ignored here; PowerBox plays no audio)
-    then: [time] [power box ID] [channel ID] [action]
+    then: [time] [channel ID] [action]
         time: seconds from the start of the script
-        power box ID: '*' or this box's ID (lines for other boxes are skipped)
-        channel ID: channel number or '*' for all channels
+        channel ID: channel number on this PowerBox, or '*' for all channels
         action: ON or OFF
 """
 
@@ -31,7 +30,6 @@ from datetime import datetime
 @dataclass
 class Action:
     time: float
-    box: str
     channel: str
     action: str
 
@@ -48,20 +46,18 @@ def _readLines(path):
 
 
 class ShowRunner:
-    def __init__(self, relays, showDir, playlistFile, boxId, startTime=None, stopTime=None):
+    def __init__(self, relays, showDir, playlistFile, startTime=None, stopTime=None):
         """
         Args:
             :param relays: RelayController used to switch the outlets
             :param showDir: directory holding the playlist and .script files
             :param playlistFile: playlist file name inside showDir
-            :param boxId: this PowerBox's ID, matched against the box column of scripts
             :param startTime: datetime.time the show starts each day, or None to always run
             :param stopTime: datetime.time the show stops each day, or None to always run
         """
         self.relays = relays
         self.showDir = showDir
         self.playlistFile = playlistFile
-        self.boxId = str(boxId)
         self.startTime = startTime
         self.stopTime = stopTime
         self.stopEvent = threading.Event()
@@ -80,7 +76,7 @@ class ShowRunner:
 
     def readScript(self, scriptName):
         """
-        Reads a .script file and returns the list of Actions meant for this box.
+        Reads a .script file and returns its list of Actions.
         """
         path = os.path.join(self.showDir, scriptName + '.script')
         print("Reading script: " + path)
@@ -89,7 +85,7 @@ class ShowRunner:
         # The first line is the song file name. PowerBox has no audio, so it is skipped.
         for line in lines[1:]:
             tokens = line.split()
-            if len(tokens) != 4:
+            if len(tokens) != 3:
                 print("  Skipping malformed line: " + line)
                 continue
             try:
@@ -97,10 +93,7 @@ class ShowRunner:
             except ValueError:
                 print("  Skipping line with bad time: " + line)
                 continue
-            box = tokens[1]
-            if box != '*' and box != self.boxId:
-                continue
-            actions.append(Action(actionTime, box, tokens[2], tokens[3].upper()))
+            actions.append(Action(actionTime, tokens[1], tokens[2].upper()))
         actions.sort(key=lambda a: a.time)
         return actions
 

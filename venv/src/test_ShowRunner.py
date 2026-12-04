@@ -63,16 +63,16 @@ class ShowRunnerTests(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         self.relays = RelayController.RelayController(PINS)
         writeFile(self.dir, "a.script",
-                  "# comment\nnone\n\n0 1 * OFF\n0.1 1 1 ON\n0.2 2 2 ON\n0.3 * 3 ON\nbad line\n")
+                  "# comment\nnone\n\n0 * OFF\n0.1 1 ON\n0.2 2 BLINK\n0.3 3 ON\nbad line\n")
         writeFile(self.dir, "playlist.cfg", "# list\nALL_ON 0.1\na\n")
 
     def runner(self, start=None, stop=None):
-        return ShowRunner.ShowRunner(self.relays, self.dir, "playlist.cfg", 1, start, stop)
+        return ShowRunner.ShowRunner(self.relays, self.dir, "playlist.cfg", start, stop)
 
-    def test_read_script_filters_other_boxes(self):
+    def test_read_script(self):
         actions = self.runner().readScript("a")
-        self.assertEqual([(a.box, a.channel) for a in actions],
-                         [("1", "*"), ("1", "1"), ("*", "3")])
+        self.assertEqual([(a.time, a.channel, a.action) for a in actions],
+                         [(0, "*", "OFF"), (0.1, "1", "ON"), (0.2, "2", "BLINK"), (0.3, "3", "ON")])
 
     def test_run_script_timing_and_result(self):
         r = self.runner()
@@ -81,11 +81,11 @@ class ShowRunnerTests(unittest.TestCase):
         self.assertGreaterEqual(time.monotonic() - t0, 0.29)
         status = self.relays.getStatus()
         self.assertEqual(status[1], "ON")
-        self.assertEqual(status[2], "OFF")  # box 2 line skipped
+        self.assertEqual(status[2], "OFF")  # invalid action ignored, show keeps going
         self.assertEqual(status[3], "ON")
 
     def test_rest_command_mid_script_last_wins(self):
-        writeFile(self.dir, "b.script", "none\n0 1 5 ON\n0.3 1 5 OFF\n")
+        writeFile(self.dir, "b.script", "none\n0 5 ON\n0.3 5 OFF\n")
         r = self.runner()
         th = threading.Thread(target=r.runScript, args=(r.readScript("b"),))
         th.start()
