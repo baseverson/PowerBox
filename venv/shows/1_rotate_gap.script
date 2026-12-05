@@ -1,0 +1,47 @@
+########################################################################################################
+# This is a script for automating a light show.
+#
+# The first non-comment line of this file must be the name of the song file (e.g. mp3 file).
+# PowerBox plays no audio, so this line is ignored, but it must still be present.
+#
+# The remaining lines should follow the following format:
+#
+# [time] [channel ID] [action]
+#    time: Time in seconds from the start of the script
+#    channel ID: Numerical ID of the channel on this PowerBox
+#              '*' (asterisk) can be used as a wild card and refers to all channels in the power box
+#    action: Action to take on the channel. Allowable actions are:
+#              ON
+#              OFF
+#
+# Comments are allowed at any time in the file. Lines that contain comments must start with a
+# pound sign ('#').
+########################################################################################################
+# Song
+none
+
+# Actions in the format of [time] [channel ID] [action]
+
+# Start by turning all lights on except for 1 and 5
+# Turn off opposite light strands for 1 second and rotate through
+
+
+1 1 ON
+1 5 ON
+1 2 OFF
+1 6 OFF
+
+2 2 ON
+2 6 ON
+2 3 OFF
+2 7 OFF
+
+3 3 ON
+3 7 ON
+3 4 OFF
+3 8 OFF
+
+4 4 ON
+4 8 ON
+4 1 OFF
+4 5 OFF

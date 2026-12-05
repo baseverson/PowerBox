@@ -1,5 +1,6 @@
 import configparser
 import sys
+from datetime import time
 
 defaultConfigFile = "../config/PowerBox1.cfg"
 
@@ -37,3 +38,28 @@ class PowerBoxConfig:
             pinList[i] = int(self.config.get('ChannelPins', str(i)))
 
         return pinList
+
+    # ----- Standalone light show settings ([Show], [StartTime], [StopTime]) -----
+
+    def getShowEnabled(self):
+        return self.config.getboolean('Show', 'enabled', fallback=False)
+
+    def getShowDir(self):
+        return self.config.get('Show', 'showDir', fallback='../shows')
+
+    def getPlaylistFile(self):
+        return self.config.get('Show', 'playlist', fallback='playlist.cfg')
+
+    def _getTime(self, section):
+        if not self.config.has_section(section):
+            return None
+        return time(hour=self.config.getint(section, 'hour'),
+                    minute=self.config.getint(section, 'minute', fallback=0))
+
+    def getStartTime(self):
+        """Time of day the show starts, or None to run all day."""
+        return self._getTime('StartTime')
+
+    def getStopTime(self):
+        """Time of day the show stops, or None to run all day."""
+        return self._getTime('StopTime')

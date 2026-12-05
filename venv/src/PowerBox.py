@@ -1,71 +1,25 @@
 #!/usr/bin/python3
 
 import PowerBoxConfig
-
-try:
-    # Attempt to import the GPIO module for running on Raspberry Pi.
-    # If an exception is caught, then we're not running on a Raspberry Pi.
-    import RPi.GPIO as GPIO
-    rasp_env = True
-except(ImportError, RuntimeError):
-    # Set flag indicating that we are not running on a Raspberry Pi.
-    rasp_env = False
+import RelayController
+import ShowRunner
 
 # import flask and json to run/support the lightweight web server and implement the REST API.
-from flask import Flask, jsonify, request
+from flask import Flask, request
 import json
 
 # Create flask app object
 app = Flask(__name__)
 
-# pinList contains the Raspberry Pi GPIO pin numbers used for relay channels 1-8
-pinList = {
-    1:0,
-    2:0,
-    3:0,
-    4:0,
-    5:0,
-    6:0,
-    7:0,
-    8:0,
-    9:0,
-    10:0,
-    11:0,
-    12:0,
-    13:0,
-    14:0,
-    15:0,
-    16:0
-}
+# The RelayController shared by the REST API and the ShowRunner. Created in PowerBox.initialize().
+relays = None
 
-# channelStatus holds the current state of each relay channel.  Initialize all channels to "OFF".
-channelStatus = {
-    1:"OFF",
-    2:"OFF",
-    3:"OFF",
-    4:"OFF",
-    5:"OFF",
-    6:"OFF",
-    7:"OFF",
-    8:"OFF",
-    9: "OFF",
-    10: "OFF",
-    11: "OFF",
-    12: "OFF",
-    13: "OFF",
-    14: "OFF",
-    15: "OFF",
-    16: "OFF",
-}
-
-# Constants for controlling the Raspberry Pi GPIO pins
-if rasp_env:
-    CHANNEL_ON = GPIO.LOW
-    CHANNEL_OFF = GPIO.HIGH
 
 class PowerBox:
     """
-    The PowerBox class implements functionality to control an 8-channel relay controllable via a REST API.
+    The PowerBox class controls an 8-channel relay. Outlets can be switched through
+    the REST API, by a light show script running locally, or both at the same time.
+    Whichever command arrives last sets the outlet.
     """
     def __init__(self):
         """
@@ -78,11 +32,12 @@ class PowerBox:
             None
         """
         self.cfg = PowerBoxConfig.PowerBoxConfig()
+        self.showRunner = None
 
 
     def initialize(self):
         """
-        Initializes the 8-channel relay.
+        Initializes the relay channels and, if enabled in the config, the light show.
 
         Args:
             :param self: reference back to this object
@@ -90,22 +45,21 @@ class PowerBox:
         Returns:
             None
         """
+        global relays
 
-        # Get the pin list from the config file
-        configPinList = self.cfg.getPinList()
-        for i in range(1, 17):
-            pinList[i] = configPinList[i]
+        # Get the pin list from the config file and set up the relays.
+        relays = RelayController.RelayController(self.cfg.getPinList())
+        relays.initialize()
 
-        # If running on the Raspberry Pi, initialize the GPIO pins and set all relay channels to OFF.
-        if(rasp_env):
-            GPIO.setmode(GPIO.BCM)
-            for i in range(1, 17):
-                print("Setting up pin ", i, ":", pinList[i])
-                GPIO.setup(pinList[i], GPIO.OUT)
-                GPIO.output(pinList[i], CHANNEL_OFF)
-            print("Running on a Raspberry Pi. GPIO channels initialized")
+        if self.cfg.getShowEnabled():
+            self.showRunner = ShowRunner.ShowRunner(
+                relays,
+                self.cfg.getShowDir(),
+                self.cfg.getPlaylistFile(),
+                self.cfg.getStartTime(),
+                self.cfg.getStopTime())
         else:
-            print("Running in a test enviroment!")
+            print("Light show disabled in config. REST control only.")
 
 
     @app.route('/PowerBox/getChannelStatus', methods=['GET'])
@@ -119,7 +73,7 @@ class PowerBox:
         Returns:
             Current state of all channels as a JSON.
         """
-        return json.dumps(channelStatus)
+        return json.dumps(relays.getStatus())
 
     @app.route('/PowerBox/setChannelState', methods=['POST'])
     def setChannelState():
@@ -133,36 +87,20 @@ class PowerBox:
             Current state of all channels as a JSON.
         """
 
-        # Extract the channel number from the REST request
+        # Extract the channel number and desired state (ON/OFF) from the REST request
         channel = request.json['channel']
-        # Extract the desired state (On/Off) from the REST request
         state = request.json['state']
         print("setChannelState request received:")
         print("    channel: ", '"', channel, '"')
         print("    state: ", state)
 
-        # If we're running on a Raspberry Pi, command the GPIO pin.
-        if(rasp_env):
-            if(state=="ON"):
-                cmd = CHANNEL_ON
-            elif(state=="OFF"):
-                cmd = CHANNEL_OFF
-            else:
-                return "Invalid channel state"
-
-            # Command the GPIO pin.
-            if (channel == '*'):
-                for pin in pinList:
-                   GPIO.output(pinList[pin], cmd)
-                   # Change the channel state in the local dictionary
-                   channelStatus[pin] = state
-            else:
-                GPIO.output(pinList[int(channel)],cmd)
-                # Change the channel state in the local dictionary
-                channelStatus[int(channel)] = state
+        try:
+            status = relays.setChannel(channel, state)
+        except ValueError as e:
+            return str(e), 400
 
         # Return the current state for all channels.
-        return json.dumps(channelStatus)
+        return json.dumps(status)
 
     @app.route('/PowerBox/runBatchCommand', methods=['POST'])
     def runBatchCommand():
@@ -177,11 +115,11 @@ class PowerBox:
         """
 
         print("runBatchCommand request received.")
-        return json.dumps(channelStatus)
+        return json.dumps(relays.getStatus())
 
     def run(self):
         """
-        Runs the flask webserver
+        Starts the light show (if enabled) and runs the flask webserver.
 
         Args:
             :param self: reference back to this object
@@ -190,14 +128,19 @@ class PowerBox:
             None
         """
 
+        if self.showRunner is not None:
+            print("Starting light show")
+            self.showRunner.start()
+
         print("Starting Flask server on ",self.cfg.getAddress(), ":", self.cfg.getPort())
 
         # Run the flask webservice using the address and port defined in the config file.
-        app.run(debug=True,host=self.cfg.getAddress(),port=int(self.cfg.getPort()))
+        # use_reloader=False is required: the debug reloader runs this file twice,
+        # which would start two light shows fighting over the relays.
+        app.run(debug=True, use_reloader=False, threaded=True,
+                host=self.cfg.getAddress(), port=int(self.cfg.getPort()))
 
 if __name__ == '__main__':
     powerBox = PowerBox()
     powerBox.initialize()
     powerBox.run()
-
-
